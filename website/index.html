@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mask R-CNN - Instance Segmentation</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+<style>
+  body{background:linear-gradient(135deg,#0d1117,#1a0a2e,#16213e);min-height:100vh;font-family:'Segoe UI',sans-serif;}
+  .glass{background:rgba(255,255,255,0.04);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,0.08);}
+  .glow{box-shadow:0 0 40px rgba(236,72,153,0.3);}
+  canvas{border-radius:12px;}
+  .detection-item{transition:all .2s;} .detection-item:hover{transform:scale(1.02);}
+</style>
+</head>
+<body class="text-white">
+<div class="relative overflow-hidden">
+  <div class="absolute inset-0 opacity-10">
+    <div class="absolute top-10 left-10 w-80 h-80 bg-pink-500 rounded-full filter blur-3xl"></div>
+    <div class="absolute bottom-10 right-10 w-80 h-80 bg-purple-600 rounded-full filter blur-3xl"></div>
+  </div>
+  <div class="relative z-10 max-w-7xl mx-auto px-6 py-16 text-center">
+    <div class="inline-flex items-center gap-2 glass rounded-full px-4 py-2 mb-6 text-sm text-pink-300">
+      <i class="fas fa-object-ungroup"></i> ICCV 2017 Best Paper
+    </div>
+    <h1 class="text-6xl font-black mb-4 bg-gradient-to-r from-pink-400 via-rose-400 to-red-400 bg-clip-text text-transparent">Mask R-CNN</h1>
+    <p class="text-2xl text-gray-300 mb-2">Instance Segmentation Framework</p>
+    <p class="text-gray-400 max-w-2xl mx-auto">Extends Faster R-CNN by adding a branch for predicting segmentation masks on each Region of Interest, in parallel with the existing branch for classification and bounding box regression.</p>
+    <div class="flex justify-center flex-wrap gap-4 mt-8">
+      <div class="glass rounded-xl p-4 text-center"><div class="text-2xl font-bold text-pink-400">60M</div><div class="text-xs text-gray-400">Parameters</div></div>
+      <div class="glass rounded-xl p-4 text-center"><div class="text-2xl font-bold text-rose-400">37.1</div><div class="text-xs text-gray-400">COCO mAP</div></div>
+      <div class="glass rounded-xl p-4 text-center"><div class="text-2xl font-bold text-red-400">81</div><div class="text-xs text-gray-400">COCO Classes</div></div>
+      <div class="glass rounded-xl p-4 text-center"><div class="text-2xl font-bold text-orange-400">ResNet-101</div><div class="text-xs text-gray-400">Backbone</div></div>
+      <div class="glass rounded-xl p-4 text-center"><div class="text-2xl font-bold text-yellow-400">FPN</div><div class="text-xs text-gray-400">Neck</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="max-w-7xl mx-auto px-6 pb-20">
+  <!-- Pipeline -->
+  <div class="glass rounded-3xl p-8 mb-8 glow">
+    <h2 class="text-2xl font-bold mb-6 flex items-center gap-2"><i class="fas fa-route text-pink-400"></i> Mask R-CNN Pipeline</h2>
+    <div class="flex flex-wrap gap-2 items-center justify-center">
+      <div class="bg-pink-500/20 border border-pink-500/40 rounded-lg px-4 py-3 text-center text-sm">
+        <i class="fas fa-image block text-pink-400 mb-1"></i>Input Image
+      </div>
+      <i class="fas fa-chevron-right text-pink-400"></i>
+      <div class="bg-rose-500/20 border border-rose-500/40 rounded-lg px-4 py-3 text-center text-sm">
+        ResNet-101<br><span class="text-xs text-gray-400">Feature Extraction</span>
+      </div>
+      <i class="fas fa-chevron-right text-pink-400"></i>
+      <div class="bg-red-500/20 border border-red-500/40 rounded-lg px-4 py-3 text-center text-sm">
+        FPN<br><span class="text-xs text-gray-400">Multi-scale Features</span>
+      </div>
+      <i class="fas fa-chevron-right text-pink-400"></i>
+      <div class="bg-orange-500/20 border border-orange-500/40 rounded-lg px-4 py-3 text-center text-sm">
+        RPN<br><span class="text-xs text-gray-400">Region Proposals</span>
+      </div>
+      <i class="fas fa-chevron-right text-pink-400"></i>
+      <div class="bg-yellow-500/20 border border-yellow-500/40 rounded-lg px-4 py-3 text-center text-sm">
+        RoIAlign<br><span class="text-xs text-gray-400">Feature Alignment</span>
+      </div>
+      <i class="fas fa-chevron-right text-pink-400"></i>
+      <div class="grid grid-cols-1 gap-2">
+        <div class="bg-green-500/20 border border-green-500/40 rounded-lg px-3 py-2 text-center text-xs">📦 BBox + Class</div>
+        <div class="bg-teal-500/20 border border-teal-500/40 rounded-lg px-3 py-2 text-center text-xs">🎭 Mask (28×28)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Canvas Demo -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+    <div class="glass rounded-3xl p-8">
+      <h2 class="text-2xl font-bold mb-4 flex items-center gap-2"><i class="fas fa-magic text-pink-400"></i> Instance Segmentation Demo</h2>
+      <canvas id="canvas" width="640" height="400" class="w-full mb-4 bg-gray-900"></canvas>
+      <div class="flex gap-3">
+        <button onclick="runDetection()" class="flex-1 bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 rounded-xl py-3 font-bold transition-all">
+          <i class="fas fa-search mr-2"></i>Detect & Segment
+        </button>
+        <button onclick="clearCanvas()" class="glass rounded-xl px-4 py-3 hover:bg-white/10 transition-all">
+          <i class="fas fa-trash"></i>
+        </button>
+      </div>
+    </div>
+    <div class="glass rounded-3xl p-8">
+      <h2 class="text-2xl font-bold mb-4 flex items-center gap-2"><i class="fas fa-list text-green-400"></i> Detected Objects</h2>
+      <div id="detectionList"><div class="text-center text-gray-500 py-12"><i class="fas fa-eye-slash text-6xl mb-4 block opacity-20"></i><p>Click "Detect & Segment" to start</p></div></div>
+    </div>
+  </div>
+
+  <!-- Key Innovation -->
+  <div class="glass rounded-3xl p-8 mb-8">
+    <h2 class="text-2xl font-bold mb-6 flex items-center gap-2"><i class="fas fa-lightbulb text-yellow-400"></i> Key Innovations</h2>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div class="glass rounded-2xl p-6 border border-pink-500/30">
+        <div class="text-3xl mb-3">🎯</div>
+        <h3 class="font-bold text-pink-400 mb-2">RoIAlign</h3>
+        <p class="text-gray-400 text-sm">Replaces RoIPool with bilinear interpolation to precisely align extracted features, eliminating quantization errors that hurt mask accuracy.</p>
+      </div>
+      <div class="glass rounded-2xl p-6 border border-rose-500/30">
+        <div class="text-3xl mb-3">🎭</div>
+        <h3 class="font-bold text-rose-400 mb-2">Parallel Mask Branch</h3>
+        <p class="text-gray-400 text-sm">Adds a small FCN on top of each RoI to predict a binary mask (28×28), independent from classification — enabling pixel-level instance segmentation.</p>
+      </div>
+      <div class="glass rounded-2xl p-6 border border-red-500/30">
+        <div class="text-3xl mb-3">🔗</div>
+        <h3 class="font-bold text-red-400 mb-2">Decoupled Heads</h3>
+        <p class="text-gray-400 text-sm">Classification and mask prediction are decoupled — the mask branch only predicts binary masks per class, avoiding competition between tasks.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- API -->
+  <div class="glass rounded-3xl p-8">
+    <h2 class="text-2xl font-bold mb-4 flex items-center gap-2"><i class="fas fa-code text-blue-400"></i> API Endpoints</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      ${[{m:'GET',p:'/health',c:'green'},{m:'GET',p:'/model-info',c:'blue'},
+         {m:'POST',p:'/detect',c:'pink'},{m:'POST',p:'/detect/random',c:'rose'},{m:'GET',p:'/classes',c:'purple'}
+      ].map(e=>`<div class="glass rounded-xl p-4"><span class="text-xs font-bold px-2 py-0.5 rounded bg-${e.c}-500/20 text-${e.c}-400 mr-2">${e.m}</span><code class="text-sm text-gray-300">${e.p}</code></div>`).join('')}
+    </div>
+  </div>
+</div>
+
+<script>
+const API='http://localhost:8003';
+const COLORS=['#FF6B6B','#4ECDC4','#45B7D1','#96CEB4','#FFEAA7','#DDA0DD','#98D8C8','#F7DC6F','#BB8FCE','#82E0AA'];
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+
+function clearCanvas(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#111827';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  drawGrid();
+  document.getElementById('detectionList').innerHTML='<div class="text-center text-gray-500 py-12"><i class="fas fa-eye-slash text-6xl mb-4 block opacity-20"></i><p>Click "Detect & Segment" to start</p></div>';
+}
+
+function drawGrid(){
+  ctx.strokeStyle='rgba(255,255,255,0.03)';
+  ctx.lineWidth=1;
+  for(let x=0;x<640;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,400);ctx.stroke();}
+  for(let y=0;y<400;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(640,y);ctx.stroke();}
+}
+
+function drawDetection(det, scaleX, scaleY){
+  const color=det.color||COLORS[det.id%COLORS.length];
+  const {x1,y1,x2,y2}=det.bbox;
+  const sx1=x1*scaleX, sy1=y1*scaleY, sx2=x2*scaleX, sy2=y2*scaleY;
+  
+  // Draw mask
+  if(det.mask_polygon&&det.mask_polygon.length>0){
+    ctx.beginPath();
+    ctx.moveTo(det.mask_polygon[0][0]*scaleX, det.mask_polygon[0][1]*scaleY);
+    det.mask_polygon.forEach(([px,py])=>ctx.lineTo(px*scaleX,py*scaleY));
+    ctx.closePath();
+    ctx.fillStyle=color+'55';
+    ctx.fill();
+    ctx.strokeStyle=color;
+    ctx.lineWidth=2;
+    ctx.stroke();
+  }
+  
+  // Bounding box
+  ctx.strokeStyle=color;
+  ctx.lineWidth=2;
+  ctx.strokeRect(sx1,sy1,sx2-sx1,sy2-sy1);
+  
+  // Label
+  const label=`${det.class_name} ${(det.confidence*100).toFixed(0)}%`;
+  ctx.fillStyle=color;
+  ctx.fillRect(sx1,sy1-22,label.length*8+10,22);
+  ctx.fillStyle='#000';
+  ctx.font='12px sans-serif';
+  ctx.fillText(label,sx1+5,sy1-6);
+}
+
+async function runDetection(){
+  clearCanvas();
+  ctx.fillStyle='rgba(236,72,153,0.1)';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='white';
+  ctx.font='16px sans-serif';
+  ctx.fillText('Running Mask R-CNN inference...',canvas.width/2-120,canvas.height/2);
+  
+  let data;
+  try{const r=await fetch(`${API}/detect/random`,{method:'POST'});data=await r.json();}
+  catch{
+    // Local mock
+    data={success:true,num_detections:4,image_size:{height:480,width:640},detections:[]};
+    for(let i=0;i<4;i++){
+      const classes=['person','car','dog','bicycle'];
+      const x1=Math.floor(Math.random()*400);const y1=Math.floor(Math.random()*280);
+      const x2=Math.min(x1+Math.floor(Math.random()*200+80),639);
+      const y2=Math.min(y1+Math.floor(Math.random()*150+80),479);
+      const cx=(x1+x2)/2,cy=(y1+y2)/2,w=x2-x1,h=y2-y1;
+      data.detections.push({id:i+1,class_name:classes[i],confidence:Math.random()*0.3+0.7,
+        bbox:{x1,y1,x2,y2,width:x2-x1,height:y2-y1},
+        mask_polygon:[[cx-w*.4,cy-h*.3],[cx+w*.35,cy-h*.4],[cx+w*.45,cy+h*.2],[cx+w*.1,cy+h*.45],[cx-w*.35,cy+h*.3]],
+        color:COLORS[i],area:(x2-x1)*(y2-y1)});
+    }
+  }
+  
+  clearCanvas();
+  const sx=canvas.width/data.image_size.width;
+  const sy=canvas.height/data.image_size.height;
+  data.detections.forEach(d=>drawDetection(d,sx,sy));
+  
+  const listHtml=data.detections.map(d=>`
+    <div class="detection-item glass rounded-xl p-3 mb-2 flex items-center gap-3">
+      <div class="w-4 h-4 rounded-full flex-shrink-0" style="background:${d.color}"></div>
+      <div class="flex-1"><div class="font-medium capitalize">${d.class_name}</div>
+        <div class="text-xs text-gray-400">Area: ${d.area.toLocaleString()}px² | ID: #${d.id}</div></div>
+      <div class="text-sm font-bold" style="color:${d.color}">${(d.confidence*100).toFixed(1)}%</div>
+    </div>`).join('');
+  document.getElementById('detectionList').innerHTML=`<div class="text-sm text-gray-400 mb-3">Found ${data.num_detections} instances</div>${listHtml}`;
+}
+
+clearCanvas();
+</script>
+</body></html>
